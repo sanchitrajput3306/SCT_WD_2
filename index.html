@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chronograph — Stopwatch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     DESIGN TOKENS
+     Theme: precision chronograph instrument.
+     Dark = brushed-steel instrument panel. Light = paper dial.
+     ============================================================ */
+  :root{
+    --bg:#14161A;
+    --panel:#1B1E24;
+    --panel-glass:rgba(255,255,255,0.035);
+    --border:rgba(255,255,255,0.08);
+    --text:#ECEEF1;
+    --text-dim:#868D99;
+    --text-faint:#4A505C;
+
+    --go:#4ADE80;       /* start / running */
+    --go-dim:rgba(74,222,128,0.14);
+    --hold:#FBBF24;      /* pause */
+    --hold-dim:rgba(251,191,36,0.14);
+    --stop:#F87171;      /* reset */
+    --stop-dim:rgba(248,113,113,0.14);
+    --lap:#60A5FA;        /* lap marker */
+    --lap-dim:rgba(96,165,250,0.14);
+
+    --dial-track:rgba(255,255,255,0.07);
+    --shadow: 0 20px 60px rgba(0,0,0,0.45);
+
+    --font-display:'JetBrains Mono', ui-monospace, monospace;
+    --font-body:'Manrope', system-ui, sans-serif;
+  }
+
+  [data-theme="light"]{
+    --bg:#F3F1EC;
+    --panel:#FFFFFF;
+    --panel-glass:rgba(20,22,26,0.03);
+    --border:rgba(20,22,26,0.09);
+    --text:#1C1E22;
+    --text-dim:#6B7280;
+    --text-faint:#B3B8C2;
+
+    --go:#16A34A;
+    --go-dim:rgba(22,163,74,0.10);
+    --hold:#D97706;
+    --hold-dim:rgba(217,119,6,0.10);
+    --stop:#DC2626;
+    --stop-dim:rgba(220,38,38,0.10);
+    --lap:#2563EB;
+    --lap-dim:rgba(37,99,235,0.10);
+
+    --dial-track:rgba(20,22,26,0.08);
+    --shadow: 0 20px 50px rgba(20,22,26,0.12);
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  html,body{
+    min-height:100vh;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--font-body);
+    transition:background .4s ease, color .4s ease;
+  }
+
+  body{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:32px 16px;
+    /* faint instrument-panel texture */
+    background-image:
+      radial-gradient(circle at 15% 10%, rgba(255,255,255,0.035), transparent 40%),
+      radial-gradient(circle at 85% 90%, rgba(255,255,255,0.02), transparent 45%);
+  }
+
+  .app{
+    width:100%;
+    max-width:440px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:28px;
+  }
+
+  /* ---------- Header ---------- */
+  .app-header{
+    width:100%;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+
+  .brand{
+    display:flex;
+    align-items:baseline;
+    gap:8px;
+  }
+  .brand-mark{
+    font-family:var(--font-display);
+    font-size:12px;
+    letter-spacing:0.18em;
+    color:var(--text-faint);
+  }
+  .brand-name{
+    font-family:var(--font-body);
+    font-weight:800;
+    font-size:15px;
+    letter-spacing:0.02em;
+  }
+
+  .theme-toggle{
+    width:40px; height:40px;
+    border-radius:50%;
+    border:1px solid var(--border);
+    background:var(--panel-glass);
+    color:var(--text-dim);
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    transition:transform .25s ease, color .25s ease, border-color .25s ease;
+  }
+  .theme-toggle:hover{ transform:rotate(20deg); color:var(--text); border-color:var(--text-dim); }
+  .theme-toggle svg{ width:18px; height:18px; }
+  .icon-sun{ display:none; }
+  [data-theme="light"] .icon-moon{ display:none; }
+  [data-theme="light"] .icon-sun{ display:block; }
+
+  /* ---------- Dial ---------- */
+  .dial-wrap{
+    position:relative;
+    width:min(340px, 82vw);
+    height:min(340px, 82vw);
+    display:flex; align-items:center; justify-content:center;
+  }
+
+  .dial-svg{ position:absolute; inset:0; width:100%; height:100%; }
+
+  .dial-face{
+    position:absolute;
+    inset:14%;
+    border-radius:50%;
+    background:var(--panel);
+    border:1px solid var(--border);
+    box-shadow: inset 0 2px 20px rgba(0,0,0,0.25), var(--shadow);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    transition:background .4s ease, box-shadow .4s ease;
+  }
+
+  .state-label{
+    font-family:var(--font-display);
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:0.22em;
+    color:var(--text-faint);
+    text-transform:uppercase;
+    transition:color .25s ease;
+  }
+  .state-label.is-running{ color:var(--go); }
+  .state-label.is-paused{ color:var(--hold); }
+
+  .time-readout{
+    font-family:var(--font-display);
+    font-weight:600;
+    font-variant-numeric:tabular-nums;
+    font-size:clamp(28px, 8vw, 38px);
+    letter-spacing:-0.01em;
+    display:flex;
+    align-items:baseline;
+    gap:2px;
+  }
+  .time-readout .ms{
+    font-size:0.52em;
+    color:var(--text-dim);
+    min-width:2.4ch;
+  }
+  .time-readout .colon{ color:var(--text-faint); margin:0 1px; }
+
+  .lap-count{
+    font-family:var(--font-display);
+    font-size:10px;
+    color:var(--text-faint);
+    letter-spacing:0.1em;
+  }
+
+  /* ---------- Controls ---------- */
+  .controls{
+    display:grid;
+    grid-template-columns:1fr 1fr 1fr;
+    gap:12px;
+    width:100%;
+  }
+
+  .btn{
+    position:relative;
+    font-family:var(--font-body);
+    font-weight:700;
+    font-size:14px;
+    letter-spacing:0.01em;
+    padding:15px 10px;
+    border-radius:14px;
+    border:1px solid var(--border);
+    background:var(--panel-glass);
+    color:var(--text-dim);
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    transition:transform .15s ease, background .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease;
+    -webkit-tap-highlight-color:transparent;
+    overflow:hidden;
+  }
+  .btn svg{ width:16px; height:16px; flex-shrink:0; }
+  .btn:active:not(:disabled){ transform:scale(0.95); }
+  .btn:disabled{ opacity:0.35; cursor:not-allowed; }
+
+  .btn-primary.state-start{ color:var(--go); border-color:var(--go); background:var(--go-dim); }
+  .btn-primary.state-start:hover:not(:disabled){ box-shadow:0 0 0 3px var(--go-dim); }
+  .btn-primary.state-pause{ color:var(--hold); border-color:var(--hold); background:var(--hold-dim); }
+  .btn-primary.state-pause:hover:not(:disabled){ box-shadow:0 0 0 3px var(--hold-dim); }
+  .btn-primary.state-resume{ color:var(--go); border-color:var(--go); background:var(--go-dim); }
+  .btn-primary.state-resume:hover:not(:disabled){ box-shadow:0 0 0 3px var(--go-dim); }
+
+  .btn-lap:hover:not(:disabled){ color:var(--lap); border-color:var(--lap); background:var(--lap-dim); }
+  .btn-reset:hover:not(:disabled){ color:var(--stop); border-color:var(--stop); background:var(--stop-dim); }
+
+  /* ---------- Laps ---------- */
+  .laps{
+    width:100%;
+    background:var(--panel-glass);
+    border:1px solid var(--border);
+    border-radius:16px;
+    overflow:hidden;
+  }
+
+  .laps-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:14px 18px;
+    border-bottom:1px solid var(--border);
+  }
+  .laps-title{
+    font-family:var(--font-display);
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:0.16em;
+    color:var(--text-faint);
+    text-transform:uppercase;
+  }
+  .laps-best-worst{
+    display:flex; gap:10px;
+    font-family:var(--font-display);
+    font-size:10px;
+  }
+  .tag{ padding:2px 7px; border-radius:20px; }
+  .tag.fastest{ color:var(--go); background:var(--go-dim); }
+  .tag.slowest{ color:var(--stop); background:var(--stop-dim); }
+
+  .laps-list{
+    max-height:216px;
+    overflow-y:auto;
+    scrollbar-width:thin;
+    scrollbar-color:var(--text-faint) transparent;
+  }
+  .laps-list::-webkit-scrollbar{ width:6px; }
+  .laps-list::-webkit-scrollbar-thumb{ background:var(--text-faint); border-radius:10px; }
+
+  .lap-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:12px 18px;
+    font-family:var(--font-display);
+    font-size:13px;
+    border-bottom:1px solid var(--border);
+    animation:lapIn .35s ease;
+  }
+  .lap-row:last-child{ border-bottom:none; }
+  .lap-row .lap-idx{ color:var(--text-faint); width:2.4em; }
+  .lap-row .lap-split{ color:var(--text-dim); flex:1; text-align:center; }
+  .lap-row .lap-total{ color:var(--text); text-align:right; flex:1; }
+  .lap-row.fastest .lap-split{ color:var(--go); }
+  .lap-row.slowest .lap-split{ color:var(--stop); }
+
+  @keyframes lapIn{
+    from{ opacity:0; transform:translateY(-6px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  .laps-empty{
+    padding:28px 18px;
+    text-align:center;
+    color:var(--text-faint);
+    font-size:13px;
+    line-height:1.5;
+  }
+
+  @media (max-width:380px){
+    .btn{ font-size:12.5px; padding:13px 6px; }
+    .btn span.btn-label{ display:none; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:0.001ms !important; transition-duration:0.001ms !important; }
+  }
+</style>
+</head>
+<body data-theme="dark">
+<div class="app">
+
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark">⏱</span>
+      <span class="brand-name">CHRONO</span>
+    </div>
+    <button class="theme-toggle" id="themeToggle" aria-label="Toggle light and dark mode">
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66 4.93 19.07M19.07 4.93 17.66 6.34"/></svg>
+    </button>
+  </header>
+
+  <!-- Dial: SVG tick ring + sweep arc, digital readout in the center -->
+  <div class="dial-wrap">
+    <svg class="dial-svg" viewBox="0 0 340 340">
+      <!-- 60 tick marks, every 5th one bold -->
+      <g id="ticks"></g>
+      <!-- background track for the sweep -->
+      <circle cx="170" cy="170" r="140" fill="none" stroke="var(--dial-track)" stroke-width="3"/>
+      <!-- animated sweep arc, one revolution per minute -->
+      <circle id="sweepArc" cx="170" cy="170" r="140" fill="none" stroke="var(--go)" stroke-width="3"
+              stroke-linecap="round" stroke-dasharray="879.6" stroke-dashoffset="879.6"
+              transform="rotate(-90 170 170)"/>
+      <!-- lap markers plotted around the ring -->
+      <g id="lapMarkers"></g>
+    </svg>
+
+    <div class="dial-face">
+      <span class="state-label" id="stateLabel">Ready</span>
+      <div class="time-readout" aria-live="off">
+        <span id="hh">00</span><span class="colon">:</span><span id="mm">00</span><span class="colon">:</span><span id="ss">00</span><span class="ms" id="ms">.000</span>
+      </div>
+      <span class="lap-count" id="lapCount"></span>
+    </div>
+  </div>
+
+  <!-- Controls: primary button morphs Start → Pause → Resume -->
+  <div class="controls">
+    <button class="btn btn-reset" id="resetBtn" disabled aria-label="Reset">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+      <span class="btn-label">Reset</span>
+    </button>
+    <button class="btn btn-primary state-start" id="primaryBtn">
+      <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+      <span class="btn-label">Start</span>
+    </button>
+    <button class="btn btn-lap" id="lapBtn" disabled aria-label="Record lap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20v-6M12 4v4M5 10h14M5 14h14"/></svg>
+      <span class="btn-label">Lap</span>
+    </button>
+  </div>
+
+  <!-- Laps -->
+  <div class="laps">
+    <div class="laps-head">
+      <span class="laps-title">Laps</span>
+      <div class="laps-best-worst" id="lapsBestWorst"></div>
+    </div>
+    <div class="laps-list" id="lapsList">
+      <div class="laps-empty" id="lapsEmpty">No laps recorded yet.<br>Start the stopwatch, then tap Lap to mark a split.</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================
+     STATE
+     idle    -> not started, elapsed = 0
+     running -> ticking, startTs = performance.now() - elapsed
+     paused  -> stopped ticking, elapsed retained
+     ============================================================ */
+  let status = 'idle';       // 'idle' | 'running' | 'paused'
+  let startTs = 0;           // performance.now() reference when (re)started
+  let elapsed = 0;           // accumulated ms
+  let rafId = null;
+  let laps = [];             // { index, splitMs, totalMs }
+
+  // ---------- DOM refs ----------
+  const hhEl = document.getElementById('hh');
+  const mmEl = document.getElementById('mm');
+  const ssEl = document.getElementById('ss');
+  const msEl = document.getElementById('ms');
+  const stateLabel = document.getElementById('stateLabel');
+  const lapCountEl = document.getElementById('lapCount');
+  const primaryBtn = document.getElementById('primaryBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const lapBtn = document.getElementById('lapBtn');
+  const lapsList = document.getElementById('lapsList');
+  const lapsEmpty = document.getElementById('lapsEmpty');
+  const lapsBestWorst = document.getElementById('lapsBestWorst');
+  const sweepArc = document.getElementById('sweepArc');
+  const ticksGroup = document.getElementById('ticks');
+  const lapMarkersGroup = document.getElementById('lapMarkers');
+  const themeToggle = document.getElementById('themeToggle');
+
+  const CIRCUMFERENCE = 2 * Math.PI * 140; // r=140
+
+  // ---------- Build the 60-tick bezel once ----------
+  function buildTicks(){
+    const cx = 170, cy = 170;
+    const rOuter = 158, rInnerMinor = 149, rInnerMajor = 144;
+    let html = '';
+    for(let i = 0; i < 60; i++){
+      const angle = (i / 60) * 2 * Math.PI - Math.PI/2;
+      const major = i % 5 === 0;
+      const rInner = major ? rInnerMajor : rInnerMinor;
+      const x1 = cx + rOuter * Math.cos(angle);
+      const y1 = cy + rOuter * Math.sin(angle);
+      const x2 = cx + rInner * Math.cos(angle);
+      const y2 = cy + rInner * Math.sin(angle);
+      html += `<line x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="var(--dial-track)" stroke-width="${major ? 2.2 : 1}" stroke-linecap="round"/>`;
+    }
+    ticksGroup.innerHTML = html;
+  }
+  buildTicks();
+
+  // ---------- Formatting ----------
+  function format(ms){
+    const h = Math.floor(ms / 3600000);
+    const m = Math.floor((ms % 3600000) / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    const msPart = Math.floor(ms % 1000);
+    return {
+      h: String(h).padStart(2,'0'),
+      m: String(m).padStart(2,'0'),
+      s: String(s).padStart(2,'0'),
+      ms: String(msPart).padStart(3,'0')
+    };
+  }
+
+  function render(ms){
+    const t = format(ms);
+    hhEl.textContent = t.h;
+    mmEl.textContent = t.m;
+    ssEl.textContent = t.s;
+    msEl.textContent = '.' + t.ms;
+
+    // Sweep arc: one full revolution per 60 seconds
+    const fraction = (ms % 60000) / 60000;
+    const offset = CIRCUMFERENCE * (1 - fraction);
+    sweepArc.style.strokeDashoffset = offset;
+  }
+
+  // ---------- Animation loop ----------
+  function tick(){
+    if(status !== 'running') return;
+    const now = performance.now() - startTs;
+    elapsed = now;
+    render(elapsed);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  // ---------- Button state management ----------
+  function updateButtons(){
+    if(status === 'idle'){
+      primaryBtn.className = 'btn btn-primary state-start';
+      primaryBtn.querySelector('.btn-label').textContent = 'Start';
+      primaryBtn.querySelector('svg').outerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+      resetBtn.disabled = true;
+      lapBtn.disabled = true;
+      stateLabel.textContent = 'Ready';
+      stateLabel.className = 'state-label';
+    } else if(status === 'running'){
+      primaryBtn.className = 'btn btn-primary state-pause';
+      primaryBtn.querySelector('.btn-label').textContent = 'Pause';
+      primaryBtn.querySelector('svg').outerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+      resetBtn.disabled = true;
+      lapBtn.disabled = false;
+      stateLabel.textContent = 'Running';
+      stateLabel.className = 'state-label is-running';
+    } else if(status === 'paused'){
+      primaryBtn.className = 'btn btn-primary state-resume';
+      primaryBtn.querySelector('.btn-label').textContent = 'Resume';
+      primaryBtn.querySelector('svg').outerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+      resetBtn.disabled = false;
+      lapBtn.disabled = true;
+      stateLabel.textContent = 'Paused';
+      stateLabel.className = 'state-label is-paused';
+    }
+  }
+
+  // ---------- Core actions ----------
+  function start(){
+    status = 'running';
+    startTs = performance.now() - elapsed;
+    rafId = requestAnimationFrame(tick);
+    updateButtons();
+  }
+
+  function pause(){
+    status = 'paused';
+    cancelAnimationFrame(rafId);
+    updateButtons();
+  }
+
+  function resume(){ start(); }
+
+  function reset(){
+    status = 'idle';
+    cancelAnimationFrame(rafId);
+    elapsed = 0;
+    startTs = 0;
+    laps = [];
+    render(0);
+    renderLaps();
+    updateButtons();
+  }
+
+  function recordLap(){
+    if(status !== 'running') return;
+    const prevTotal = laps.length ? laps[laps.length - 1].totalMs : 0;
+    const totalMs = elapsed;
+    const splitMs = totalMs - prevTotal;
+    laps.push({ index: laps.length + 1, splitMs, totalMs });
+    renderLaps();
+  }
+
+  // ---------- Laps rendering ----------
+  function renderLaps(){
+    lapCountEl.textContent = laps.length ? `${laps.length} lap${laps.length > 1 ? 's' : ''}` : '';
+
+    if(laps.length === 0){
+      lapsList.innerHTML = '';
+      lapsList.appendChild(lapsEmpty);
+      lapsBestWorst.innerHTML = '';
+      lapMarkersGroup.innerHTML = '';
+      return;
+    }
+
+    let fastestIdx = null, slowestIdx = null;
+    if(laps.length > 1){
+      let fastest = Infinity, slowest = -Infinity;
+      laps.forEach(l => {
+        if(l.splitMs < fastest){ fastest = l.splitMs; fastestIdx = l.index; }
+        if(l.splitMs > slowest){ slowest = l.splitMs; slowestIdx = l.index; }
+      });
+    }
+
+    lapsBestWorst.innerHTML = laps.length > 1
+      ? `<span class="tag fastest">Best #${fastestIdx}</span><span class="tag slowest">Slowest #${slowestIdx}</span>`
+      : '';
+
+    const rows = laps.slice().reverse().map(l => {
+      const split = format(l.splitMs);
+      const total = format(l.totalMs);
+      let cls = 'lap-row';
+      if(l.index === fastestIdx) cls += ' fastest';
+      if(l.index === slowestIdx) cls += ' slowest';
+      return `<div class="${cls}">
+        <span class="lap-idx">#${String(l.index).padStart(2,'0')}</span>
+        <span class="lap-split">+${split.m}:${split.s}.${split.ms}</span>
+        <span class="lap-total">${total.h}:${total.m}:${total.s}.${total.ms}</span>
+      </div>`;
+    }).join('');
+    lapsList.innerHTML = rows;
+
+    // plot lap markers on the bezel ring based on total elapsed seconds mod 60
+    const cx = 170, cy = 170, r = 140;
+    lapMarkersGroup.innerHTML = laps.map(l => {
+      const fraction = (l.totalMs % 60000) / 60000;
+      const angle = fraction * 2 * Math.PI - Math.PI/2;
+      const x = cx + r * Math.cos(angle);
+      const y = cy + r * Math.sin(angle);
+      return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3" fill="var(--lap)" opacity="0.85"/>`;
+    }).join('');
+  }
+
+  // ---------- Event wiring ----------
+  primaryBtn.addEventListener('click', () => {
+    if(status === 'idle') start();
+    else if(status === 'running') pause();
+    else if(status === 'paused') resume();
+  });
+  resetBtn.addEventListener('click', reset);
+  lapBtn.addEventListener('click', recordLap);
+
+  // Keyboard shortcuts: space = start/pause, L = lap, R = reset
+  document.addEventListener('keydown', (e) => {
+    if(e.code === 'Space'){ e.preventDefault(); primaryBtn.click(); }
+    else if(e.key.toLowerCase() === 'l' && !lapBtn.disabled){ recordLap(); }
+    else if(e.key.toLowerCase() === 'r' && !resetBtn.disabled){ reset(); }
+  });
+
+  // ---------- Theme toggle ----------
+  themeToggle.addEventListener('click', () => {
+    const current = document.body.getAttribute('data-theme');
+    document.body.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
+  });
+
+  // ---------- Init ----------
+  render(0);
+  updateButtons();
+})();
+</script>
+</body>
+</html>
